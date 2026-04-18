@@ -1,3 +1,4 @@
+mod config;
 mod prompt;
 
 fn main() {
