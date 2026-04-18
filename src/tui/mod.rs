@@ -42,11 +42,11 @@ pub fn draw(f: &mut Frame, state: &DrawState) {
 
     // Title bar
     let mood_label = match state.mood {
-        Mood::Idle => "such idle",
-        Mood::Thinking => "very think",
-        Mood::Responding => "much respond",
-        Mood::Confused => "such confused",
-        Mood::Smug => "wow smug",
+        Mood::Idle => "Idle",
+        Mood::Thinking => "Thinking",
+        Mood::Responding => "Responding",
+        Mood::Confused => "Confused",
+        Mood::Smug => "Smug",
     };
     let title = Line::from(vec![
         Span::styled("  SHIBAINU ", Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),

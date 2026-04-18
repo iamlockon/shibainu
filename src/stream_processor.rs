@@ -2,8 +2,6 @@ use crate::providers::TokenStream;
 use anyhow::Result;
 use futures::{Stream, StreamExt};
 use rand::Rng;
-use std::pin::Pin;
-use std::task::{Context, Poll};
 use tokio::time::{sleep, Duration};
 
 const INTERJECTIONS: &[&str] = &[
@@ -52,9 +50,8 @@ impl StreamProcessor {
 
 pub async fn process_stream(inner: TokenStream) -> impl Stream<Item = Result<String>> {
     use async_stream::stream;
-    let mut rng = rand::thread_rng();
-    let slow_type = rng.gen_bool(0.1);
-    let mut next_pause_at: usize = rng.gen_range(5..=15);
+    let slow_type = rand::thread_rng().gen_bool(0.1);
+    let mut next_pause_at: usize = rand::thread_rng().gen_range(5..=15);
     let mut token_count = 0usize;
 
     // minimum 800ms fake thinking before first token
