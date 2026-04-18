@@ -7,7 +7,7 @@
 
 ## Overview
 
-`shibainu` is a cross-platform Rust TUI app that connects to LLM providers and responds to the user in a funny, confident, and deliberately unhelpful way. The Shiba is not stupid — it is sharp, self-assured, and simply chooses not to help. It supports Anthropic, OpenAI, Gemini, Ollama, and OpenRouter.
+`shibainu` is a cross-platform Rust TUI app that connects to LLM providers and responds to the user in a funny, confident, and deliberately unhelpful way. The Shiba is not stupid — it is sharp, self-assured, and simply chooses not to help. It supports Anthropic (Claude) and OpenAI.
 
 Target platforms: Windows (PowerShell), Linux, macOS (bash, zsh, fish).
 
@@ -86,9 +86,6 @@ Each provider struct holds its API key + selected model from config. Auth order:
 |---|---|---|
 | `AnthropicProvider` | `ANTHROPIC_API_KEY` | SSE (`text/event-stream`) |
 | `OpenAIProvider` | `OPENAI_API_KEY` | SSE |
-| `GeminiProvider` | `GEMINI_API_KEY` | SSE (`alt=sse`) |
-| `OllamaProvider` | _(none, local)_ | chunked JSON stream |
-| `OpenRouterProvider` | `OPENROUTER_API_KEY` | SSE (OpenAI-compatible) |
 
 The **system prompt** (`SHIBA_SYSTEM_PROMPT`) is hardcoded and injected by every provider implementation. It instructs the LLM to be confident, witty, and never actually helpful — mixing doge-speak, passive-aggressive deflection, and confidently wrong answers. The user cannot override it.
 
@@ -110,16 +107,7 @@ api_key = "sk-ant-..."   # optional, falls back to ANTHROPIC_API_KEY
 
 [openai]
 api_key = "sk-..."
-
-[gemini]
-api_key = "..."
-
-[openrouter]
-api_key = "..."
-
-[ollama]
-base_url = "http://localhost:11434"
-model = "llama3"
+model = "gpt-4o"
 ```
 
 **Startup:**
@@ -129,7 +117,7 @@ model = "llama3"
 
 **Provider selection menu:**
 - Triggered at first run OR by typing `/provider` in the input box
-- ratatui popup overlay listing 5 providers + their available models
+- ratatui popup overlay listing 2 providers + their available models
 - Navigate with arrow keys, confirm with Enter
 - Switching provider/model clears chat history and resets mood to `idle`
 
@@ -150,7 +138,6 @@ A `StreamProcessor` sits between the provider stream and the TUI render channel:
 
 - API errors display as in-character shiba messages: *"such error. very 401. wow."* — never raw stack traces
 - Unreachable provider at startup → provider menu opens automatically with the broken provider highlighted
-- Ollama failure → *"is ollama running? such localhost. very 11434."*
 
 ---
 
@@ -158,7 +145,7 @@ A `StreamProcessor` sits between the provider stream and the TUI render channel:
 
 - Unit tests for `StreamProcessor` (pause injection, interjection logic) using a mock token stream
 - Unit tests for config parsing (missing fields, env var override precedence)
-- Integration tests per provider behind `--features integration-tests` (off by default, hits real APIs)
+- Integration tests for `AnthropicProvider` and `OpenAIProvider` behind `--features integration-tests` (off by default, hits real APIs)
 - No TUI rendering tests — manual QA for visual output
 
 ---
