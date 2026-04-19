@@ -397,40 +397,28 @@ impl ShibaArt {
 
     pub fn render_frame(mood: &Mood, tick: u64, width: u16, height: u16) -> String {
         let frame = Self::frame_at(mood, tick);
-        let lines = visible_lines(frame);
+        let lines = animate_features(visible_lines(frame), mood, tick);
         let art_width = lines.iter().map(|line| line.len()).max().unwrap_or(0);
         let art_height = lines.len();
+        let motion = motion_profile(mood, tick, art_height);
+        let min_offset = motion.line_offsets.iter().copied().min().unwrap_or(0);
+        let max_offset = motion.line_offsets.iter().copied().max().unwrap_or(0);
+        let animated_width = art_width + max_offset.saturating_sub(min_offset) as usize;
 
         let width = width as usize;
         let height = height as usize;
-        let base_left = width.saturating_sub(art_width) / 2;
+        let base_left = width.saturating_sub(animated_width) / 2;
         let base_top = height.saturating_sub(art_height) / 2;
-
-        let horizontal_swing = match tick % 8 {
-            0 => 0,
-            1 => 1,
-            2 => 2,
-            3 => 1,
-            4 => 0,
-            5 => 1,
-            6 => 2,
-            _ => 1,
-        };
-        let vertical_bob = match tick % 6 {
-            0 | 3 => 0,
-            1 | 4 => 1,
-            _ => 2,
-        };
-
-        let left = (base_left + horizontal_swing).min(width.saturating_sub(art_width));
-        let top = (base_top + vertical_bob).min(height.saturating_sub(art_height));
+        let left = (base_left + motion.sway as usize).min(width.saturating_sub(animated_width));
+        let top = (base_top + motion.bob as usize).min(height.saturating_sub(art_height));
 
         let mut rendered = String::new();
         for _ in 0..top {
             rendered.push('\n');
         }
         for (idx, line) in lines.iter().enumerate() {
-            rendered.push_str(&" ".repeat(left));
+            let line_left = left + motion.line_offsets[idx].saturating_sub(min_offset) as usize;
+            rendered.push_str(&" ".repeat(line_left));
             rendered.push_str(line);
             if idx + 1 < lines.len() {
                 rendered.push('\n');
@@ -442,6 +430,210 @@ impl ShibaArt {
 
 fn visible_lines(frame: &str) -> Vec<&str> {
     frame.lines().filter(|line| !line.trim().is_empty()).collect()
+}
+
+fn animate_features(lines: Vec<&str>, mood: &Mood, tick: u64) -> Vec<String> {
+    let phase = (tick % 8) as usize;
+    let expression = expression_profile(mood, phase);
+    let mut animated: Vec<String> = lines.into_iter().map(str::to_string).collect();
+
+    if let Some(line) = animated.get_mut(9) {
+        replace_first(line, "\"````\"", expression.eyes);
+    }
+    if let Some(line) = animated.get_mut(10) {
+        replace_first(line, ".(     .", expression.snout);
+    }
+    if let Some(line) = animated.get_mut(11) {
+        replace_first(line, ";.`\"  .;", expression.mouth);
+    }
+    if let Some(line) = animated.get_mut(12) {
+        replace_first(line, "```\"\"4", expression.chin);
+    }
+
+    animated
+}
+
+struct ExpressionProfile {
+    eyes: &'static str,
+    snout: &'static str,
+    mouth: &'static str,
+    chin: &'static str,
+}
+
+fn expression_profile(mood: &Mood, phase: usize) -> ExpressionProfile {
+    match mood {
+        Mood::Idle => match phase {
+            2 | 6 => ExpressionProfile {
+                eyes: "\"----\"",
+                snout: ".(  -  .",
+                mouth: ";.`'  .;",
+                chin: "``-\"\"4",
+            },
+            4 => ExpressionProfile {
+                eyes: "\"````\"",
+                snout: ".(  u  .",
+                mouth: ";.`\"  .;",
+                chin: "``u\"\"4",
+            },
+            _ => ExpressionProfile {
+                eyes: "\"````\"",
+                snout: ".(     .",
+                mouth: ";.`\"  .;",
+                chin: "```\"\"4",
+            },
+        },
+        Mood::Thinking => match phase {
+            1 | 5 => ExpressionProfile {
+                eyes: "\"-..-\"",
+                snout: ".(  ?  .",
+                mouth: ";.`?  .;",
+                chin: "``?\"\"4",
+            },
+            3 | 7 => ExpressionProfile {
+                eyes: "\"````\"",
+                snout: ".(  o  .",
+                mouth: ";.`'  .;",
+                chin: "``o\"\"4",
+            },
+            _ => ExpressionProfile {
+                eyes: "\"````\"",
+                snout: ".(  -  .",
+                mouth: ";.`\"  .;",
+                chin: "```\"\"4",
+            },
+        },
+        Mood::Responding => match phase {
+            1 | 5 => ExpressionProfile {
+                eyes: "\"^^^^\"",
+                snout: ".(  O  .",
+                mouth: ";.`!  .;",
+                chin: "``O\"\"4",
+            },
+            3 | 7 => ExpressionProfile {
+                eyes: "\"````\"",
+                snout: ".(  U  .",
+                mouth: ";.`~  .;",
+                chin: "``U\"\"4",
+            },
+            _ => ExpressionProfile {
+                eyes: "\"````\"",
+                snout: ".(  v  .",
+                mouth: ";.`\"  .;",
+                chin: "``v\"\"4",
+            },
+        },
+        Mood::Confused => match phase {
+            1 | 5 => ExpressionProfile {
+                eyes: "\"o..O\"",
+                snout: ".(  ~  .",
+                mouth: ";.`?  .;",
+                chin: "``~\"\"4",
+            },
+            3 | 7 => ExpressionProfile {
+                eyes: "\"-__-\"",
+                snout: ".(  o  .",
+                mouth: ";.`'  .;",
+                chin: "``o\"\"4",
+            },
+            _ => ExpressionProfile {
+                eyes: "\"````\"",
+                snout: ".(  ?  .",
+                mouth: ";.`?  .;",
+                chin: "``?\"\"4",
+            },
+        },
+        Mood::Smug => match phase {
+            2 | 6 => ExpressionProfile {
+                eyes: "\"-^^-\"",
+                snout: ".(  u  .",
+                mouth: ";.`~  .;",
+                chin: "``u\"\"4",
+            },
+            4 => ExpressionProfile {
+                eyes: "\"----\"",
+                snout: ".(  -  .",
+                mouth: ";.`'  .;",
+                chin: "``-\"\"4",
+            },
+            _ => ExpressionProfile {
+                eyes: "\"````\"",
+                snout: ".(  v  .",
+                mouth: ";.`\"  .;",
+                chin: "``v\"\"4",
+            },
+        },
+    }
+}
+
+fn replace_first(line: &mut String, from: &str, to: &str) {
+    if let Some(idx) = line.find(from) {
+        line.replace_range(idx..idx + from.len(), to);
+    }
+}
+
+struct MotionProfile {
+    line_offsets: Vec<isize>,
+    sway: u16,
+    bob: u16,
+}
+
+fn motion_profile(mood: &Mood, tick: u64, art_height: usize) -> MotionProfile {
+    let phase = (tick % 8) as usize;
+    let (tilt_pattern, sway_pattern, bob_pattern, torso_pattern) = match mood {
+        Mood::Idle => (
+            [0, 1, 2, 1, 0, -1, -2, -1],
+            [0, 1, 1, 0, 0, 1, 1, 0],
+            [0, 1, 2, 1, 0, 1, 2, 1],
+            [0, 0, 1, 1, 0, 0, -1, -1],
+        ),
+        Mood::Thinking => (
+            [1, 2, 2, 1, 0, -1, -1, 0],
+            [0, 0, 1, 1, 0, 0, 1, 1],
+            [0, 1, 1, 2, 1, 0, 1, 1],
+            [0, 1, 1, 0, 0, -1, -1, 0],
+        ),
+        Mood::Responding => (
+            [0, 2, 3, 1, 0, -2, -3, -1],
+            [0, 1, 2, 1, 0, 1, 2, 1],
+            [0, 2, 3, 1, 0, 2, 3, 1],
+            [0, 1, 2, 1, 0, -1, -2, -1],
+        ),
+        Mood::Confused => (
+            [2, -1, 3, -2, 1, -3, 2, -1],
+            [1, 0, 2, 0, 1, 0, 2, 0],
+            [1, 3, 0, 2, 1, 3, 0, 2],
+            [1, -1, 2, -2, 1, -1, 2, -2],
+        ),
+        Mood::Smug => (
+            [-1, 0, 1, 2, 2, 1, 0, -1],
+            [0, 1, 1, 1, 0, 0, 1, 1],
+            [0, 1, 1, 0, 0, 1, 1, 0],
+            [0, 0, 1, 1, 1, 0, -1, -1],
+        ),
+    };
+
+    let tilt = tilt_pattern[phase];
+    let torso = torso_pattern[phase];
+    let sway = sway_pattern[phase] as u16;
+    let bob = bob_pattern[phase] as u16;
+    let pivot = (art_height / 2).max(1) as isize;
+
+    let line_offsets = (0..art_height)
+        .map(|idx| {
+            let idx = idx as isize;
+            let head_weight = (pivot - idx).max(0);
+            let body_weight = (idx - pivot / 2).max(0);
+            let head_shift = tilt * head_weight / pivot.max(1);
+            let body_shift = torso * body_weight / pivot.max(1);
+            head_shift + body_shift
+        })
+        .collect();
+
+    MotionProfile {
+        line_offsets,
+        sway,
+        bob,
+    }
 }
 
 #[cfg(test)]
@@ -486,6 +678,13 @@ mod tests {
     fn rendered_frame_moves_across_ticks() {
         let a = ShibaArt::render_frame(&Mood::Idle, 0, 72, 26);
         let b = ShibaArt::render_frame(&Mood::Idle, 2, 72, 26);
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn rendered_frame_animates_facial_features_within_mood() {
+        let a = ShibaArt::render_frame(&Mood::Responding, 0, 72, 26);
+        let b = ShibaArt::render_frame(&Mood::Responding, 1, 72, 26);
         assert_ne!(a, b);
     }
 
