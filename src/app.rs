@@ -4,7 +4,7 @@ use crate::stream_processor::process_stream;
 use crate::tui::provider_menu::ProviderMenuState;
 use crate::tui::{draw, DrawState};
 use anyhow::Result;
-use crossterm::event::{Event, EventStream, KeyCode, KeyModifiers};
+use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyModifiers};
 use futures::StreamExt;
 use ratatui::{backend::CrosstermBackend, Terminal};
 use std::io::Stdout;
@@ -13,6 +13,7 @@ use tokio::time::{interval, Duration};
 pub struct AppState {
     pub messages: Vec<Message>,
     pub streaming_token: String,
+    pub chat_scrollback: u16,
     pub mood: Mood,
     pub input: String,
     pub cursor: usize,
@@ -28,6 +29,7 @@ impl AppState {
         Ok(Self {
             messages: Vec::new(),
             streaming_token: String::new(),
+            chat_scrollback: 0,
             mood: Mood::Idle,
             input: String::new(),
             cursor: 0,
@@ -75,6 +77,7 @@ fn apply_provider_selection(state: &mut AppState, config: &mut Config) -> Result
     state.provider = build_provider(config)?;
     state.messages.clear();
     state.streaming_token.clear();
+    state.chat_scrollback = 0;
     state.mood = Mood::Idle;
     state.is_streaming = false;
     state.input.clear();
@@ -82,6 +85,34 @@ fn apply_provider_selection(state: &mut AppState, config: &mut Config) -> Result
     state.show_provider_menu = false;
 
     Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SubmitAction {
+    Exit,
+    OpenProviderMenu,
+    Send(String),
+}
+
+fn should_exit(key: KeyEvent) -> bool {
+    matches!(key, KeyEvent { code: KeyCode::Char('c'), modifiers, .. } if modifiers.contains(KeyModifiers::CONTROL))
+}
+
+fn submit_action(input: &str, is_streaming: bool) -> Option<SubmitAction> {
+    if is_streaming {
+        return None;
+    }
+
+    let text = input.trim();
+    if text.is_empty() {
+        return None;
+    }
+
+    match text {
+        "/exit" => Some(SubmitAction::Exit),
+        "/provider" => Some(SubmitAction::OpenProviderMenu),
+        _ => Some(SubmitAction::Send(text.to_string())),
+    }
 }
 
 pub async fn run(
@@ -93,6 +124,7 @@ pub async fn run(
         Err(_) => AppState {
             messages: Vec::new(),
             streaming_token: String::new(),
+            chat_scrollback: 0,
             mood: Mood::Idle,
             input: String::new(),
             cursor: 0,
@@ -115,6 +147,7 @@ pub async fn run(
         let draw_state = DrawState {
             messages: &state.messages,
             streaming_token: &state.streaming_token,
+            chat_scrollback: state.chat_scrollback,
             mood: &state.mood,
             animation_tick,
             input: &state.input,
@@ -171,11 +204,25 @@ pub async fn run(
                     continue;
                 }
 
+                if should_exit(key) {
+                    return Ok(());
+                }
+
                 match key.code {
-                    KeyCode::Char('q')
-                        if key.modifiers == KeyModifiers::NONE && state.input.is_empty() =>
-                    {
-                        return Ok(());
+                    KeyCode::Up => {
+                        state.chat_scrollback = state.chat_scrollback.saturating_add(1);
+                    }
+                    KeyCode::Down => {
+                        state.chat_scrollback = state.chat_scrollback.saturating_sub(1);
+                    }
+                    KeyCode::PageUp => {
+                        state.chat_scrollback = state.chat_scrollback.saturating_add(8);
+                    }
+                    KeyCode::PageDown => {
+                        state.chat_scrollback = state.chat_scrollback.saturating_sub(8);
+                    }
+                    KeyCode::End => {
+                        state.chat_scrollback = 0;
                     }
                     KeyCode::Char(c) if key.modifiers == KeyModifiers::NONE || key.modifiers == KeyModifiers::SHIFT => {
                         crate::tui::input::handle_char(&mut state.input, &mut state.cursor, c);
@@ -190,26 +237,29 @@ pub async fn run(
                         crate::tui::input::handle_right(&state.input, &mut state.cursor);
                     }
                     KeyCode::Enter => {
-                        let text = state.input.trim().to_string();
-                        if text.is_empty() || state.is_streaming {
-                            continue;
+                        match submit_action(&state.input, state.is_streaming) {
+                            Some(SubmitAction::Exit) => {
+                                return Ok(());
+                            }
+                            Some(SubmitAction::OpenProviderMenu) => {
+                                state.show_provider_menu = true;
+                                state.input.clear();
+                                state.cursor = 0;
+                                continue;
+                            }
+                            Some(SubmitAction::Send(text)) => {
+                                state.messages.push(Message {
+                                    role: Role::User,
+                                    content: text,
+                                });
+                                state.chat_scrollback = 0;
+                                state.input.clear();
+                                state.cursor = 0;
+                                state.mood = Mood::Thinking;
+                                state.is_streaming = true;
+                            }
+                            None => continue,
                         }
-
-                        if text == "/provider" {
-                            state.show_provider_menu = true;
-                            state.input.clear();
-                            state.cursor = 0;
-                            continue;
-                        }
-
-                        state.messages.push(Message {
-                            role: Role::User,
-                            content: text,
-                        });
-                        state.input.clear();
-                        state.cursor = 0;
-                        state.mood = Mood::Thinking;
-                        state.is_streaming = true;
 
                         let messages = state.messages.clone();
                         let tx2 = tx.clone();
@@ -270,6 +320,7 @@ mod tests {
                 content: "hello".into(),
             }],
             streaming_token: "partial".into(),
+            chat_scrollback: 9,
             mood: Mood::Thinking,
             input: "ignored".into(),
             cursor: 7,
@@ -294,7 +345,24 @@ mod tests {
         assert_eq!(state.provider.current_model(), "gpt-4-turbo");
         assert!(state.messages.is_empty());
         assert!(state.streaming_token.is_empty());
+        assert_eq!(state.chat_scrollback, 0);
         assert_eq!(state.mood, Mood::Idle);
         assert!(!state.show_provider_menu);
+    }
+
+    #[test]
+    fn ctrl_c_exits() {
+        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert!(should_exit(key));
+    }
+
+    #[test]
+    fn slash_exit_submits_exit_action() {
+        assert_eq!(submit_action("/exit", false), Some(SubmitAction::Exit));
+    }
+
+    #[test]
+    fn q_is_regular_input_not_exit() {
+        assert_eq!(submit_action("q", false), Some(SubmitAction::Send("q".into())));
     }
 }

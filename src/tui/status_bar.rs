@@ -13,7 +13,8 @@ pub fn render(f: &mut Frame, area: Rect, provider: &str, model: &str) {
         Span::styled("  model: ", Style::default().fg(Color::DarkGray)),
         Span::styled(model, Style::default().fg(Color::Green)),
         Span::styled("  /provider: switch  ", Style::default().fg(Color::DarkGray)),
-        Span::styled("q: quit", Style::default().fg(Color::DarkGray)),
+        Span::styled("↑↓ scroll  PgUp/PgDn jump  ", Style::default().fg(Color::DarkGray)),
+        Span::styled("Ctrl+C or /exit", Style::default().fg(Color::DarkGray)),
     ]);
     f.render_widget(Paragraph::new(line), area);
 }
