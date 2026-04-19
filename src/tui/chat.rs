@@ -3,9 +3,18 @@ use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span, Text},
-    widgets::{Block, Borders, Paragraph, Wrap},
+    widgets::{
+        Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Wrap,
+    },
     Frame,
 };
+
+#[derive(Debug, PartialEq, Eq)]
+struct ScrollbarMetrics {
+    content_length: usize,
+    viewport_length: usize,
+    position: usize,
+}
 
 pub fn render(
     f: &mut Frame,
@@ -55,6 +64,16 @@ pub fn render(
         .scroll((scroll, 0));
 
     f.render_widget(paragraph, area);
+
+    if let Some(metrics) = scrollbar_metrics(total_lines, viewport_height, scroll) {
+        let mut state = ScrollbarState::new(metrics.content_length)
+            .viewport_content_length(metrics.viewport_length)
+            .position(metrics.position);
+        let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+            .begin_symbol(None)
+            .end_symbol(None);
+        f.render_stateful_widget(scrollbar, area, &mut state);
+    }
 }
 
 fn total_visual_lines(messages: &[Message], streaming_token: &str, content_width: u16) -> u16 {
@@ -94,6 +113,22 @@ fn scroll_offset(total_lines: u16, viewport_height: u16, scrollback: u16) -> u16
     max_scroll.saturating_sub(scrollback.min(max_scroll))
 }
 
+fn scrollbar_metrics(
+    total_lines: u16,
+    viewport_height: u16,
+    scroll: u16,
+) -> Option<ScrollbarMetrics> {
+    if viewport_height == 0 || total_lines <= viewport_height {
+        return None;
+    }
+
+    Some(ScrollbarMetrics {
+        content_length: total_lines as usize,
+        viewport_length: viewport_height as usize,
+        position: scroll as usize,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,5 +147,23 @@ mod tests {
     fn wrapped_line_count_handles_newlines_and_wrapping() {
         assert_eq!(wrapped_line_count("abcdef", 4), 2);
         assert_eq!(wrapped_line_count("ab\ncdef", 4), 2);
+    }
+
+    #[test]
+    fn scrollbar_metrics_hidden_when_content_fits() {
+        assert_eq!(scrollbar_metrics(10, 10, 0), None);
+        assert_eq!(scrollbar_metrics(8, 10, 0), None);
+    }
+
+    #[test]
+    fn scrollbar_metrics_follow_scroll_position_when_content_overflows() {
+        assert_eq!(
+            scrollbar_metrics(30, 10, 15),
+            Some(ScrollbarMetrics {
+                content_length: 30,
+                viewport_length: 10,
+                position: 15,
+            })
+        );
     }
 }
