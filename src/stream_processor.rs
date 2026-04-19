@@ -11,6 +11,10 @@ const INTERJECTIONS: &[&str] = &[
     " very think ",
     " much consider ",
 ];
+const INITIAL_THINKING_DELAY_MS: u64 = 1_600;
+const SLOW_TYPE_DELAY_MS: u64 = 70;
+const PAUSE_RANGE_MS: std::ops::RangeInclusive<u64> = 180..=420;
+const PAUSE_THRESHOLD_RANGE: std::ops::RangeInclusive<usize> = 3..=8;
 
 pub struct StreamProcessor {
     inner: TokenStream,
@@ -23,7 +27,7 @@ pub struct StreamProcessor {
 impl StreamProcessor {
     pub fn new(inner: TokenStream) -> Self {
         let mut rng = rand::thread_rng();
-        let next_pause_at = rng.gen_range(5..=15);
+        let next_pause_at = rng.gen_range(PAUSE_THRESHOLD_RANGE);
         let slow_type = rng.gen_bool(0.1);
         Self {
             inner,
@@ -35,7 +39,7 @@ impl StreamProcessor {
     }
 
     pub fn next_pause_threshold(rng: &mut impl Rng) -> usize {
-        rng.gen_range(5..=15)
+        rng.gen_range(PAUSE_THRESHOLD_RANGE)
     }
 
     pub fn should_interject(rng: &mut impl Rng) -> bool {
@@ -51,11 +55,11 @@ impl StreamProcessor {
 pub async fn process_stream(inner: TokenStream) -> impl Stream<Item = Result<String>> {
     use async_stream::stream;
     let slow_type = rand::thread_rng().gen_bool(0.1);
-    let mut next_pause_at: usize = rand::thread_rng().gen_range(5..=15);
+    let mut next_pause_at: usize = rand::thread_rng().gen_range(PAUSE_THRESHOLD_RANGE);
     let mut token_count = 0usize;
 
-    // minimum 800ms fake thinking before first token
-    sleep(Duration::from_millis(800)).await;
+    // Hold the thinking mood long enough to actually register in the UI.
+    sleep(Duration::from_millis(INITIAL_THINKING_DELAY_MS)).await;
 
     stream! {
         let mut inner = inner;
@@ -68,13 +72,13 @@ pub async fn process_stream(inner: TokenStream) -> impl Stream<Item = Result<Str
             token_count += 1;
 
             if slow_type {
-                sleep(Duration::from_millis(30)).await;
+                sleep(Duration::from_millis(SLOW_TYPE_DELAY_MS)).await;
             }
 
             if token_count >= next_pause_at {
-                let pause_ms = rand::thread_rng().gen_range(50u64..=150);
+                let pause_ms = rand::thread_rng().gen_range(PAUSE_RANGE_MS);
                 sleep(Duration::from_millis(pause_ms)).await;
-                next_pause_at = token_count + rand::thread_rng().gen_range(5..=15);
+                next_pause_at = token_count + rand::thread_rng().gen_range(PAUSE_THRESHOLD_RANGE);
 
                 if rand::thread_rng().gen_bool(0.08) {
                     let idx = rand::thread_rng().gen_range(0..INTERJECTIONS.len());
@@ -97,7 +101,7 @@ mod tests {
         let mut rng = rand::thread_rng();
         for _ in 0..100 {
             let t = StreamProcessor::next_pause_threshold(&mut rng);
-            assert!((5..=15).contains(&t));
+            assert!(PAUSE_THRESHOLD_RANGE.contains(&t));
         }
     }
 
